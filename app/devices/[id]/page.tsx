@@ -1,5 +1,6 @@
 // app/devices/[id]/page.tsx
 
+export const dynamic = "force-dynamic";
 import { fetchAPI } from "@/lib/api";
 import Link from "next/link";
 import DeviceMap from "@/components/DeviceMap";
