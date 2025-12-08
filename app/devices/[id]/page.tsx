@@ -1,196 +1,98 @@
-"use client";
+// app/devices/[id]/page.tsx
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { fetchAPI } from "@/lib/api";
+import Link from "next/link";
 import DeviceMap from "@/components/DeviceMap";
 
-interface DeviceEvent {
-  id: number;
+interface EventRow {
   device_id: string;
   latitude: number | null;
   longitude: number | null;
   timestamp: string;
+  chase_session_id: string | null;
 }
 
-export default function DeviceDetailPage() {
-  const params = useParams();
-  const id = params.id as string;
+export default async function DeviceDetail({ params }: { params: { id: string } }) {
+  const deviceId = params.id;
 
-  const [events, setEvents] = useState<DeviceEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  let events: EventRow[] = [];
 
-  // ---------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------
-
-  function timeAgo(ts: string) {
-    const diffMs = Date.now() - new Date(ts).getTime();
-    const diffSec = Math.floor(diffMs / 1000);
-    if (diffSec < 60) return `${diffSec}s ago`;
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m ago`;
-    const diffHr = Math.floor(diffMin / 60);
-    return `${diffHr}h ago`;
-  }
-
-  // Haversine distance in meters
-  function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
-    const toRad = (v: number) => (v * Math.PI) / 180;
-    const R = 6371000;
-    const dLat = toRad(lat2 - lat1);
-    const dLon = toRad(lon2 - lon1);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(lat1)) *
-        Math.cos(toRad(lat2)) *
-        Math.sin(dLon / 2) ** 2;
-    return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
-  }
-
-  // ---------------------------------------------------
-  // Data fetching
-  // ---------------------------------------------------
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch(
-          `https://api.oathzsecurity.com/device/${id}/events`,
-          { cache: "no-store" }
-        );
-        const json = await res.json();
-
-        // Sort oldest → newest
-        const sorted = [...json].sort(
-          (a, b) =>
-            new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-        );
-
-        setEvents(sorted);
-      } catch (err) {
-        console.error("Failed to fetch events:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    load();
-    const interval = setInterval(load, 5000);
-    return () => clearInterval(interval);
-  }, [id]);
-
-  // ---------------------------------------------------
-  // Loading / empty states
-  // ---------------------------------------------------
-
-  if (loading) {
-    return (
-      <main className="p-6">
-        <h1 className="text-xl font-bold">Device: {id}</h1>
-        <p>Loading events…</p>
-      </main>
-    );
+  try {
+    events = await fetchAPI(`/device/${deviceId}/events`);
+  } catch (err) {
+    console.error("Error loading event history:", err);
   }
 
   if (!events || events.length === 0) {
     return (
-      <main className="p-6">
-        <h1 className="text-xl font-bold">Device: {id}</h1>
-        <p>No events yet.</p>
+      <main style={{ padding: "24px" }}>
+        <h1 className="text-3xl font-bold mb-4">{deviceId}</h1>
+        <Link href="/devices" className="text-blue-600 underline">
+          ← Back to Devices
+        </Link>
+        <p className="mt-4">No events logged yet.</p>
       </main>
     );
   }
 
-  // ---------------------------------------------------
-  // Determine Online / Chase / Breadcrumb
-  // ---------------------------------------------------
+  // Get the most recent GPS point for centering the map
+  const latest = [...events].reverse().find((e) => e.latitude && e.longitude);
+  const latestLat = latest?.latitude ?? 0;
+  const latestLon = latest?.longitude ?? 0;
 
-  const gpsEvents = events.filter((e) => e.latitude !== null && e.longitude !== null);
+  // Group events by chase session
+  const chaseGroups = new Map<string, EventRow[]>();
+  for (const ev of events) {
+    if (!ev.chase_session_id) continue;
 
-  const latest = gpsEvents.length > 0
-    ? gpsEvents[gpsEvents.length - 1]
-    : events[events.length - 1];
-
-  const latestTs = new Date(latest.timestamp).getTime();
-  const isOnline = Date.now() - latestTs < 20_000;
-
-  let isChaseMode = false;
-  let breadcrumbPoints: { latitude: number; longitude: number }[] = [];
-
-  if (isOnline && gpsEvents.length >= 2) {
-    const totalDistance = distanceMeters(
-      gpsEvents[0].latitude!,
-      gpsEvents[0].longitude!,
-      gpsEvents[gpsEvents.length - 1].latitude!,
-      gpsEvents[gpsEvents.length - 1].longitude!
-    );
-
-    if (totalDistance >= 10) {
-      isChaseMode = true;
-
-      breadcrumbPoints = gpsEvents.map((e) => ({
-        latitude: e.latitude!,
-        longitude: e.longitude!,
-      }));
+    if (!chaseGroups.has(ev.chase_session_id)) {
+      chaseGroups.set(ev.chase_session_id, []);
     }
+    chaseGroups.get(ev.chase_session_id)!.push(ev);
   }
 
-  // If offline → always wipe trail
-  if (!isOnline) {
-    isChaseMode = false;
-    breadcrumbPoints = [];
+  // Pick the most recent chase session
+  let latestChase: EventRow[] = [];
+  if (chaseGroups.size > 0) {
+    const sorted = [...chaseGroups.entries()].sort((a, b) => {
+      const aTime = new Date(a[1][a[1].length - 1].timestamp).getTime();
+      const bTime = new Date(b[1][b[1].length - 1].timestamp).getTime();
+      return bTime - aTime;
+    });
+    latestChase = sorted[0][1];
   }
 
-  const hasGPS =
-    latest.latitude !== null &&
-    latest.longitude !== null &&
-    !isNaN(latest.latitude) &&
-    !isNaN(latest.longitude);
-
-  // ---------------------------------------------------
-  // Render
-  // ---------------------------------------------------
+  // Convert to breadcrumb trail points
+  const points = latestChase
+    .filter(e => e.latitude && e.longitude)
+    .map(e => ({
+      latitude: e.latitude!,
+      longitude: e.longitude!,
+    }));
 
   return (
-    <main className="p-6">
-      <h1 className="text-2xl font-bold">Device: {id}</h1>
-
-      <p className="text-zinc-500 mt-1">
-        Status:{" "}
-        <span className={isOnline ? "text-green-500" : "text-red-500"}>
-          {isOnline ? "ONLINE" : "OFFLINE"}
-        </span>{" "}
-        · Last seen <span className="font-bold">{timeAgo(latest.timestamp)}</span>
-      </p>
-
-      <p className="text-zinc-500">
-        Mode: <span className="font-bold">{isChaseMode ? "CHASE" : "HEARTBEAT"}</span>
-      </p>
-
-      <div className="mt-6">
-        {hasGPS ? (
-          <DeviceMap
-            latitude={latest.latitude!}
-            longitude={latest.longitude!}
-            deviceId={id}
-            points={breadcrumbPoints}
-          />
-        ) : (
-          <p>No GPS fix yet.</p>
-        )}
+    <main style={{ padding: "24px" }}>
+      <div className="mb-4">
+        <Link href="/devices" className="text-blue-600 underline">
+          ← Back to Devices
+        </Link>
       </div>
 
-      <h2 className="mt-8 text-xl font-bold">Latest Event</h2>
-      <pre className="mt-2 bg-black text-green-400 p-4 rounded-lg text-sm overflow-x-auto">
-        {JSON.stringify(latest, null, 2)}
-      </pre>
+      <h1 className="text-3xl font-bold mb-2">{deviceId}</h1>
 
-      <h2 className="mt-8 text-xl font-bold">
-        All Events ({events.length})
-      </h2>
-      <pre className="mt-2 bg-black text-green-400 p-4 rounded-lg text-sm overflow-x-auto">
-        {JSON.stringify(events, null, 2)}
-      </pre>
+      <DeviceMap
+        deviceId={deviceId}
+        latitude={latestLat}
+        longitude={latestLon}
+        points={points}
+      />
+
+      {points.length === 0 && (
+        <p className="mt-4 opacity-70">
+          No chase trail available yet.  
+          Trail points will appear here during a real chase.
+        </p>
+      )}
     </main>
   );
 }
