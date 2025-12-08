@@ -1,56 +1,48 @@
-"use client";
+// app/devices/page.tsx
 
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+export const revalidate = 0;
+
+import { fetchAPI } from "@/lib/api";
 import Link from "next/link";
-import React, { useEffect, useState } from "react";
 
-export default function HomePage() {
-  const [devices, setDevices] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+interface DeviceRow {
+  device_id: string;
+  last_seen: string | null;
+}
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch("https://api.oathzsecurity.com/status");
-        const data = await res.json();
-        setDevices(data);
-      } catch (e) {
-        console.error(e);
-      }
-      setLoading(false);
-    }
-    load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-  }, []);
+export default async function DevicesPage() {
+  let devices: DeviceRow[] = [];
+
+  try {
+    devices = await fetchAPI("/devices");
+  } catch (err) {
+    console.error("Error loading devices:", err);
+  }
 
   return (
-    <main className="p-8">
-      <h1 className="text-3xl font-bold mb-6">Your Devices</h1>
+    <main style={{ padding: "24px" }}>
+      <h1 className="text-3xl font-bold mb-6">Devices</h1>
 
-      {loading && <p>Loading devices...</p>}
+      {devices.length === 0 && <p>No devices found.</p>}
 
-      {!loading && devices.length === 0 && (
-        <p>No devices reporting yet.</p>
-      )}
-
-      <ul className="space-y-4">
-        {devices.map((dev) => (
-          <li
-            key={dev.device_id}
-            className="border p-4 rounded hover:bg-gray-50 dark:hover:bg-zinc-900"
-          >
+      <ul>
+        {devices.map((d) => (
+          <li key={d.device_id} className="mb-3">
             <Link
-              href={`/devices/${dev.device_id}`}
-              className="text-blue-600 font-semibold"
+              href={`/devices/${d.device_id}`}
+              className="text-blue-600 underline text-lg"
             >
-              {dev.device_id}
+              {d.device_id}
             </Link>
-            <p className="text-sm text-gray-600">
-              Last seen: {dev.last_seen}
-            </p>
+            <div className="text-sm opacity-70">
+              Last seen: {d.last_seen || "Never"}
+            </div>
           </li>
         ))}
       </ul>
     </main>
   );
 }
+
