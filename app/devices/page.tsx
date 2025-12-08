@@ -4,6 +4,8 @@ export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
 export const revalidate = 0;
 
+"use client";
+
 import { fetchAPI } from "@/lib/api";
 import Link from "next/link";
 
