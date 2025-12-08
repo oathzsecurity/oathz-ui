@@ -4,6 +4,7 @@ export async function fetchAPI(path: string, options: RequestInit = {}) {
   const res = await fetch(base + path, {
     ...options,
     cache: "no-store",
+    next: { revalidate: 0 },   // <- makes route FULLY dynamic
   });
 
   if (!res.ok) {
@@ -13,9 +14,3 @@ export async function fetchAPI(path: string, options: RequestInit = {}) {
 
   return res.json();
 }
-
-
-
-
-
-
