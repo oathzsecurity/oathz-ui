@@ -1,6 +1,9 @@
 // app/devices/page.tsx
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+export const revalidate = 0;
+
 
 import { fetchAPI } from "@/lib/api";
 import Link from "next/link";
