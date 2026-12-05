@@ -171,3 +171,12 @@ fieldset legend { padding: 0 0 5px; }
   .top-path { display: none; }
   .panel-heading { padding-inline: 11px; }
 }
+.protection-controls { display: flex; align-items: center; gap: 12px; padding: 13px 17px; margin-bottom: 17px; flex-wrap: wrap; }
+.protection-detail { flex: 1 1 150px; }
+.protection-detail p { font-size: .86rem; margin-top: 2px; }
+.protection-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.protection-toggle { display: inline-flex; align-items: center; gap: 4px; background: #f0f3eb; border-radius: 9px; border: 1px solid var(--line); padding: 3px; }
+.protection-toggle .button { min-width: 69px; min-height: 36px; background: transparent; color: #343b30; }
+.protection-toggle .button[aria-pressed=true] { background: var(--lime); border-color: #c9dc87; }
+.protection-message { margin: 0 0 14px; }
+.movement-banner { display: flex; align-items: center; gap: 10px; padding: 11px 15px; margin-bottom: 15px; border-radius: 9px; border: 1px solid #e0cd9a; background: #faf0d5; color: #635024; }

@@ -3,6 +3,8 @@ export type Schedule = { enabled: boolean; days: number[]; start: string; end: s
 export type Fix = { latitude: number; longitude: number; fixed_at: string; accuracy_m: number | null };
 export type Device = {
   serial: string; name: string; schedule: Schedule; chase: boolean;
+  manual_mode?: "armed" | "heartbeat" | null;
+  chase_origin?: "manual" | "movement" | null; chase_started_at?: string | null;
   revision: number; applied_revision: number | null; reported_mode: Mode | null;
   last_seen: string | null; fixes: Fix[];
 };

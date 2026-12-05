@@ -126,7 +126,7 @@ export default function OwnerDashboard({ startAtSignIn = false }: { startAtSignI
     const controller = new AbortController();
     function refresh() { if (account && document.visibilityState === "visible") void refreshDevices(account, controller.signal); }
     refresh();
-    const timer = setInterval(refresh, 15000);
+    const timer = setInterval(refresh, 4000);
     document.addEventListener("visibilitychange", refresh);
     return () => { controller.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [account, refreshDevices]);
@@ -212,10 +212,30 @@ export default function OwnerDashboard({ startAtSignIn = false }: { startAtSignI
     });
   }
 
+  function changeProtection(mode: "armed" | "disarmed" | "schedule") {
+    if (!device) return;
+    void handle(async () => {
+      if (demo) {
+        const nextMode = mode === "disarmed" ? "heartbeat" : "armed";
+        updateSample({
+          ...device, manual_mode: mode === "schedule" ? null : nextMode, reported_mode: nextMode,
+          chase: false, chase_origin: null, chase_started_at: null,
+        });
+      } else if (account) {
+        await ownerApi("/devices/" + encodeURIComponent(device.serial) + "/protection", await account.getIdToken(), { mode }, "PUT");
+        await refreshDevices(account);
+      }
+      setToast(demo ? "Sample protection updated" : "Protection request sent");
+    });
+  }
+
   function toggleChase() {
     if (!device) return;
     void handle(async () => {
-      if (demo) updateSample({ ...device, chase: !device.chase, reported_mode: device.chase ? "armed" : "chase" });
+      if (demo) updateSample({
+        ...device, chase: !device.chase, reported_mode: device.chase ? (device.manual_mode ?? "armed") : "chase",
+        chase_origin: device.chase ? null : "manual", chase_started_at: device.chase ? null : new Date().toISOString(),
+      });
       else if (account) {
         await ownerApi("/devices/" + encodeURIComponent(device.serial) + "/chase", await account.getIdToken(), { enabled: !device.chase }, "PUT");
         await refreshDevices(account);
@@ -238,6 +258,9 @@ export default function OwnerDashboard({ startAtSignIn = false }: { startAtSignI
 
   const schedule = device?.schedule;
   const mode = device?.reported_mode;
+  const protectionLabel = mode === "heartbeat" && device?.manual_mode === "heartbeat" ? "Disarmed" : mode ? modeNames[mode] : "Awaiting device";
+  const pendingLabel = device?.chase ? "Starting Chase Mode…" : device?.manual_mode === "armed" ? "Arming · waiting for device" :
+    device?.manual_mode === "heartbeat" ? "Disarming · waiting for device" : "Waiting for device confirmation";
   const title = device?.name || "Your TrackBlocks";
   const dateLabel = fix ? new Intl.DateTimeFormat("en-AU", { timeStyle: "short", dateStyle: "medium", timeZone: schedule?.timezone }).format(new Date(fix.fixed_at)) : "Awaiting GPS fix";
 
@@ -274,10 +297,28 @@ export default function OwnerDashboard({ startAtSignIn = false }: { startAtSignI
         {!demo && connectionError && <div role="status" className="connection-banner"><Radio size={20} /><div>{connectionError}</div><button className="button secondary" onClick={() => account && void refreshDevices(account)}>Retry</button></div>}
         {device ? <>
           <div className="summary-band">
-            <div className="summary"><div className="summary-icon"><ShieldCheck size={20} /></div><div><span>Protection</span><strong>{mode ? modeNames[mode] : "Awaiting device"}</strong>{pending && <small>Update pending</small>}</div></div>
+            <div className="summary"><div className="summary-icon"><ShieldCheck size={20} /></div><div><span>Protection</span><strong>{protectionLabel}</strong>{pending && <small>Update pending</small>}</div></div>
             <div className="summary"><div className="summary-icon"><Signal size={20} /></div><div><span>Last check-in</span><strong>{timeAgo(device.last_seen)}</strong></div></div>
             <div className="summary"><div className="summary-icon"><MapPin size={20} /></div><div><span>Last GPS fix</span><strong>{timeAgo(fix?.fixed_at ?? null)}</strong></div></div>
           </div>
+          <section className="panel protection-controls" aria-labelledby="protection-control-heading">
+            <div className="feature-icon"><ShieldCheck size={20} /></div>
+            <div className="protection-detail">
+              <h2 id="protection-control-heading">Protection control</h2>
+              <p role="status">{pending ? pendingLabel : device.manual_mode ? "Manual override · " + protectionLabel : "Following your protection schedule"}</p>
+            </div>
+            <div className="protection-actions">
+              {device.manual_mode && <button className="button ghost" disabled={busy} onClick={() => changeProtection("schedule")}>Use schedule</button>}
+              <div className="protection-toggle" aria-label="Manual protection mode">
+                <button className="button" type="button" aria-pressed={device.manual_mode === "heartbeat"} disabled={busy} onClick={() => changeProtection("disarmed")}>Disarm</button>
+                <button className="button" type="button" aria-pressed={device.manual_mode === "armed"} disabled={busy} onClick={() => changeProtection("armed")}>Arm</button>
+              </div>
+            </div>
+          </section>
+          {error && !dialog && <p className="error protection-message" role="alert">{error}</p>}
+          {device.chase_origin === "movement" && device.chase_started_at && <div className="movement-banner" role="status">
+            <Activity size={19} /><div><strong>Movement detected</strong><span> Chase Mode started {timeAgo(device.chase_started_at).toLowerCase()}.</span></div>
+          </div>}
           <div className="monitor-grid">
             <section className="panel map-panel" aria-labelledby="location-heading">
               <div className="panel-heading"><div><h2 id="location-heading">Device location</h2><p>Last known location and recent fixes</p></div>
@@ -298,7 +339,7 @@ export default function OwnerDashboard({ startAtSignIn = false }: { startAtSignI
               </section>
               <section className="panel side-panel recovery">
                 <div className="feature-icon"><Crosshair size={20} /></div>
-                <h2>Chase mode</h2><p>{device.chase ? (pending ? "Waiting for the device to apply the request." : "Chase mode requested.") : "Request more frequent fixes if this TrackBlock goes missing."}</p>
+                <h2>Chase mode</h2><p>{device.chase ? (pending ? "Waiting for the device to apply the request." : mode === "chase" ? "Chase Mode is active." : "Chase Mode requested.") : "Request more frequent fixes if this TrackBlock goes missing."}</p>
                 <button className="button secondary wide" onClick={() => open("chase")}>{device.chase ? "End chase mode" : "Start chase mode"}</button>
               </section>
             </div>
